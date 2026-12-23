@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: homepage
+  datasource:
+    url: ${HOMEPAGE_DB_URL:jdbc:mariadb://localhost:3306/homepage}
+    username: ${HOMEPAGE_DB_USER:homepage}
+    password: ${HOMEPAGE_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  jackson:
+    deserialization:
+      # 빠진 true/false, 숫자 항목을 거절하지 않고 false, 0으로 읽는다.
+      fail-on-null-for-primitives: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  # 로드 밸런서(내부 IP) 뒤에서 X-Forwarded-For의 실제 방문자 IP를 사용한다.
+  forward-headers-strategy: native
+  error:
+    include-message: never
+
+homepage:
+  admin:
+    # BMS 서버만 아는 값. 32자 이상이어야 하며, 없으면 서버가 시작되지 않는다.
+    api-key: ${HOMEPAGE_ADMIN_API_KEY:}
+  inquiry:
+    # 접수 후 이 기간이 지난 문의를 매일 삭제한다. 0이면 삭제하지 않는다.
+    retention-days: ${HOMEPAGE_INQUIRY_RETENTION_DAYS:0}
+    # 같은 IP에서 10분 동안 받을 수 있는 문의 수.
+    max-per-ten-minutes: 5
