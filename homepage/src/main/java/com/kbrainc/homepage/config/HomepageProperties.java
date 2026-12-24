@@ -9,7 +9,8 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties("homepage")
-public record HomepageProperties(@Valid @NotNull Admin admin, @Valid @NotNull Inquiry inquiry) {
+public record HomepageProperties(@Valid @NotNull Admin admin, @Valid @NotNull Inquiry inquiry,
+                                 @Valid @NotNull Daeasy daeasy) {
 
     public record Admin(@NotNull String apiKey) {
 
@@ -21,5 +22,8 @@ public record HomepageProperties(@Valid @NotNull Admin admin, @Valid @NotNull In
     }
 
     public record Inquiry(@PositiveOrZero int retentionDays, @Min(1) int maxPerTenMinutes) {
+    }
+
+    public record Daeasy(@NotNull String baseUrl, boolean scheduled) {
     }
 }

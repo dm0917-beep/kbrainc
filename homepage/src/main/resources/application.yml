@@ -34,3 +34,7 @@ homepage:
     retention-days: ${HOMEPAGE_INQUIRY_RETENTION_DAYS:0}
     # 같은 IP에서 10분 동안 받을 수 있는 문의 수.
     max-per-ten-minutes: 5
+  daeasy:
+    base-url: https://daeasy.co.kr
+    # true면 매시 정각에 새 글을 초안으로 가져온다. false여도 관리용 API로 직접 가져올 수 있다.
+    scheduled: ${HOMEPAGE_DAEASY_SCHEDULED:false}

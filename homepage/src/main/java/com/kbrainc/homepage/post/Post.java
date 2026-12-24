@@ -30,6 +30,10 @@ public class Post {
     private String bodyHtml;
 
     private String thumbnailUrl;
+    private String sourceUrl;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private String stylesheetId;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -54,6 +58,16 @@ public class Post {
         post.createdBy = actor;
         post.createdAt = now;
         post.edit(content, actor, now);
+        return post;
+    }
+
+    /** 게시일은 원문 날짜로 미리 넣어 두고, 게시할 때 그대로 쓴다. */
+    static Post imported(DaeasyArticle article, String stylesheetId, String actor, Instant now) {
+        Post post = draft(new PostContent(article.category(), article.title(), article.summary(), article.html(),
+                article.imageUrl(), false, null), actor, now);
+        post.sourceUrl = article.url();
+        post.stylesheetId = stylesheetId;
+        post.publishedAt = article.publishedAt();
         return post;
     }
 
@@ -83,6 +97,10 @@ public class Post {
         updatedAt = now;
     }
 
+    boolean isImported() {
+        return sourceUrl != null;
+    }
+
     boolean isDraft() {
         return status == PostStatus.DRAFT;
     }
@@ -109,6 +127,14 @@ public class Post {
 
     public String getThumbnailUrl() {
         return thumbnailUrl;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public String getStylesheetId() {
+        return stylesheetId;
     }
 
     public PostStatus getStatus() {

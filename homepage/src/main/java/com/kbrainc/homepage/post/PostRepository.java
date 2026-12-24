@@ -11,12 +11,12 @@ interface PostRepository extends JpaRepository<Post, Long> {
 
     /** 목록에는 본문이 필요 없으므로 읽지 않는다. */
     record Summary(Long id, PostCategory category, String title, String summary, String thumbnailUrl,
-                   PostStatus status, boolean pinned, Instant publishedAt, String updatedBy, Instant updatedAt) {
+                   String sourceUrl, PostStatus status, boolean pinned, Instant publishedAt, String updatedBy, Instant updatedAt) {
     }
 
     @Query("""
             select new com.kbrainc.homepage.post.PostRepository$Summary(p.id, p.category, p.title, p.summary,
-                p.thumbnailUrl, p.status, p.pinned, p.publishedAt, p.updatedBy, p.updatedAt)
+                p.thumbnailUrl, p.sourceUrl, p.status, p.pinned, p.publishedAt, p.updatedBy, p.updatedAt)
             from Post p
             where p.status = com.kbrainc.homepage.post.PostStatus.PUBLISHED and p.publishedAt <= :now
               and (:category is null or p.category = :category)
@@ -33,7 +33,7 @@ interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query("""
             select new com.kbrainc.homepage.post.PostRepository$Summary(p.id, p.category, p.title, p.summary,
-                p.thumbnailUrl, p.status, p.pinned, p.publishedAt, p.updatedBy, p.updatedAt)
+                p.thumbnailUrl, p.sourceUrl, p.status, p.pinned, p.publishedAt, p.updatedBy, p.updatedAt)
             from Post p
             where (:category is null or p.category = :category)
               and (:status is null or p.status = :status)

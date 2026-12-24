@@ -27,9 +27,11 @@ class AdminPostController {
     }
 
     private final PostService posts;
+    private final DaeasyImporter daeasyImporter;
 
-    AdminPostController(PostService posts) {
+    AdminPostController(PostService posts, DaeasyImporter daeasyImporter) {
         this.posts = posts;
+        this.daeasyImporter = daeasyImporter;
     }
 
     @GetMapping
@@ -60,6 +62,11 @@ class AdminPostController {
     @PostMapping("/{id}/publish")
     Post publish(@PathVariable Long id, @RequestBody(required = false) PublishRequest request, Authentication actor) {
         return posts.publish(id, request == null ? null : request.publishAt(), actor.getName());
+    }
+
+    @PostMapping("/import-daeasy")
+    DaeasyImporter.Result importDaeasy(Authentication actor) {
+        return daeasyImporter.importNew(actor.getName());
     }
 
     @PostMapping("/{id}/hide")

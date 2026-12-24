@@ -3,9 +3,16 @@ package com.kbrainc.homepage;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +22,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.testcontainers.junit.jupiter.Container;
@@ -35,6 +44,20 @@ class ApiTest {
     @ServiceConnection
     static final MariaDBContainer DB = new MariaDBContainer("mariadb:11.4");
 
+    /** 데이지 사이트를 흉내 내는 서버. 경로별 응답을 담는다. */
+    static final Map<String, String> DAEASY_PAGES = new ConcurrentHashMap<>();
+    static final HttpServer DAEASY = startDaeasy();
+
+    @DynamicPropertySource
+    static void daeasy(DynamicPropertyRegistry registry) {
+        registry.add("homepage.daeasy.base-url", ApiTest::daeasyUrl);
+    }
+
+    @AfterAll
+    static void stopDaeasy() {
+        DAEASY.stop(0);
+    }
+
     @Autowired
     MockMvcTester mvc;
 
@@ -43,7 +66,7 @@ class ApiTest {
 
     @BeforeEach
     void clean() {
-        for (String table : new String[] {"post", "inquiry", "inquiry_access_log", "project_reference", "client",
+        for (String table : new String[] {"post", "imported_article", "imported_stylesheet", "inquiry", "inquiry_access_log", "project_reference", "client",
                 "company_history", "policy"}) {
             jdbc.execute("DELETE FROM " + table);
         }
@@ -143,6 +166,100 @@ class ApiTest {
                 .hasStatus(403);
         assertThat(admin(HttpMethod.DELETE, "/api/admin/posts/" + id, "AUTHOR", null)).hasStatus(403);
         assertThat(admin(HttpMethod.DELETE, "/api/admin/posts/" + id, "PUBLISHER", null)).hasStatus(204);
+    }
+
+    // 데이지에서 가져오기
+
+    @Test
+    void daeasyPostsBecomeDrafts() {
+        DAEASY_PAGES.clear();
+        // 목록에는 같은 글이 한글 주소와 인코딩된 주소로 함께 나온다.
+        DAEASY_PAGES.put("/insights", "<a href=\"/insights/2026-12-24-%EA%B8%80\"></a>"
+                + "<script>push(\"{\\\"href\\\":\\\"/insights/2026-12-24-글\\\"}\")</script>");
+        DAEASY_PAGES.put("/cases", list("/cases/challenge", "/cases/broken"));
+        DAEASY_PAGES.put("/insights/2026-12-24-%EA%B8%80", daeasyPage("인사이트 글", "2026-12-24", "<p>본문</p>"));
+        DAEASY_PAGES.put("/cases/challenge", daeasyPage("현장 이야기 — 케이브레인컴퍼니(데이지)", "2026-12-07", "<p>본문</p>"));
+        DAEASY_PAGES.put("/cases/broken", "<html></html>");
+        DAEASY_PAGES.put("/a.css", ".grid{display:grid}");
+
+        assertThat(importDaeasy()).bodyJson().isLenientlyEqualTo("{\"imported\":2,\"failed\":1,\"remaining\":0}");
+        assertThat(mvc.get().uri("/api/public/posts")).bodyJson().extractingPath("$.totalItems").isEqualTo(0);
+
+        long story = importedId("STORY");
+        publish(story);
+        assertThat(mvc.get().uri("/api/public/posts")).bodyJson().isLenientlyEqualTo("""
+                {"items":[{"title":"현장 이야기","summary":"요약","thumbnailUrl":"https://cdn.example.com/a.jpg",
+                 "sourceUrl":"%s/cases/challenge","publishedAt":"2026-12-06T15:00:00Z"}]}""".formatted(daeasyUrl()));
+
+        assertThat(admin(HttpMethod.DELETE, "/api/admin/posts/" + importedId("INSIGHT"), "AUTHOR", null)).hasStatus(204);
+        assertThat(importDaeasy()).bodyJson().isLenientlyEqualTo("{\"imported\":0,\"failed\":1,\"remaining\":0}");
+    }
+
+    @Test
+    void daeasyPostKeepsItsLayoutAndStylesheet() throws Exception {
+        DAEASY_PAGES.clear();
+        DAEASY_PAGES.put("/insights", list("/insights/tabs"));
+        DAEASY_PAGES.put("/cases", list());
+        DAEASY_PAGES.put("/a.css", ":root{--ink:#111}body{color:red}@property --x{syntax:\"*\"}.grid{display:grid}");
+        DAEASY_PAGES.put("/insights/tabs", daeasyPage("탭 글", "2026-12-24", """
+                <a href="/insights">목록으로</a>
+                <header id="top"><h1>제목</h1><p>조회 10</p></header>
+                <div class="grid xl:grid-cols-5">
+                <button type="button" aria-controls="insight-panel" aria-expanded="false" onclick="x()">1</button>
+                <button type="button" aria-controls="insight-panel" aria-expanded="false">2</button></div>
+                <button>전체 펼쳐 읽기</button>
+                <section id="insight-panel"><article id="one" hidden><img src="/reviews/a.jpg">
+                <button disabled>이전</button><button>다음</button></article>
+                <article id="two" hidden><button>이전</button><button disabled>다음</button></article></section>
+                <div class="flex justify-center"><button aria-label="좋아요">좋아요</button></div>
+                <section>뉴스레터<button disabled>확인 중...</button></section>
+                <a href="/courses/python">과정 보기</a><script>alert(1)</script>"""));
+        assertThat(importDaeasy()).bodyJson().isLenientlyEqualTo("{\"imported\":1,\"failed\":0}");
+
+        long id = importedId("INSIGHT");
+        MvcTestResult draft = admin(HttpMethod.GET, "/api/admin/posts/" + id, "AUTHOR", null);
+        String html = JsonPath.read(draft.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.bodyHtml");
+        assertThat(html)
+                .contains("class=\"daeasy-page font-sans text-ink-warm\"", "class=\"grid xl:grid-cols-5\"")
+                .contains("aria-expanded=\"false\" data-open=\"one\"", "aria-expanded=\"false\" data-open=\"two\"")
+                .contains("<button data-open=\"two\">다음", "<button data-open=\"one\">이전", "data-open-all")
+                .contains("<article id=\"one\" hidden", daeasyUrl() + "/reviews/a.jpg", daeasyUrl() + "/courses/python")
+                .doesNotContain("목록으로", "조회", "좋아요", "뉴스레터", "script", "onclick");
+
+        // 직원이 고쳐도 구성은 남고 스크립트는 빠진다.
+        String edited = "<div class='grid' id='x' onclick='y()'>고침</div><script>alert(1)</script>";
+        assertThat(admin(HttpMethod.PUT, "/api/admin/posts/" + id, "AUTHOR", post("고친 제목", "INSIGHT", false, edited, 0L)))
+                .hasStatusOk();
+        publish(id);
+        MvcTestResult published = mvc.get().uri("/api/public/posts/" + id).exchange();
+        assertThat(published).bodyJson().isLenientlyEqualTo(
+                "{\"title\":\"고친 제목\",\"bodyHtml\":\"<div class=\\\"grid\\\" id=\\\"x\\\">고침</div>\"}");
+
+        String css = JsonPath.read(published.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.stylesheetUrl");
+        assertThat(mvc.get().uri(css)).hasContentTypeCompatibleWith("text/css")
+                .bodyText().isEqualTo(":root,:host,.daeasy-page{--ink:#111}.daeasy-page{color:red}.grid{display:grid}");
+    }
+
+    @Test
+    void daeasyImportRunsInBatchesAndNeedsPublisher() {
+        DAEASY_PAGES.clear();
+        String[] paths = new String[23];
+        for (int i = 0; i < paths.length; i++) {
+            paths[i] = "/insights/" + i;
+            DAEASY_PAGES.put(paths[i], daeasyPage("글 " + i, "2026-12-02T23:00:00+00:00", "<p>본문</p>"));
+        }
+        DAEASY_PAGES.put("/insights", list(paths));
+        DAEASY_PAGES.put("/cases", list());
+        DAEASY_PAGES.put("/a.css", ".grid{display:grid}");
+        assertThat(importDaeasy()).bodyJson().isLenientlyEqualTo("{\"imported\":20,\"remaining\":3}");
+        assertThat(importDaeasy()).bodyJson().isLenientlyEqualTo("{\"imported\":3,\"remaining\":0}");
+        assertThat(admin(HttpMethod.POST, "/api/admin/posts/import-daeasy", "AUTHOR", null)).hasStatus(403);
+    }
+
+    @Test
+    void ordinaryPostNeedsBody() {
+        assertThat(admin(HttpMethod.POST, "/api/admin/posts", "AUTHOR", post("빈 글", "NEWS", false, " ", null)))
+                .hasStatus(400);
     }
 
     // 문의
@@ -247,6 +364,56 @@ class ApiTest {
     }
 
     // 도우미
+
+    private static HttpServer startDaeasy() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/", exchange -> {
+                String page = DAEASY_PAGES.get(exchange.getRequestURI().getRawPath());
+                byte[] body = (page == null ? "" : page).getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+                exchange.sendResponseHeaders(page == null ? 404 : 200, body.length == 0 ? -1 : body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String daeasyUrl() {
+        return "http://localhost:" + DAEASY.getAddress().getPort();
+    }
+
+    private static String list(String... paths) {
+        StringBuilder html = new StringBuilder("<main></main>");
+        for (String path : paths) {
+            html.append("<a href=\"").append(path).append("\"></a>");
+        }
+        return html.toString();
+    }
+
+    private static String daeasyPage(String title, String date, String article) {
+        return """
+                <html class="h-full font-sans"><head>
+                <link rel="stylesheet" href="/a.css"/>
+                <meta property="og:description" content="요약"/>
+                <meta property="og:image" content="https://cdn.example.com/a.jpg"/>
+                <script type="application/ld+json">{"@type":"BreadcrumbList"}</script>
+                <script type="application/ld+json">{"@type":"Article","headline":"%s","datePublished":"%s"}</script>
+                </head><body class="min-h-full text-ink-warm"><article>%s</article></body></html>"""
+                .formatted(title, date, article);
+    }
+
+    private long importedId(String category) {
+        return id(admin(HttpMethod.GET, "/api/admin/posts?category=" + category, "AUTHOR", null), "$.items[0].id");
+    }
+
+    private MvcTestResult importDaeasy() {
+        return admin(HttpMethod.POST, "/api/admin/posts/import-daeasy", "PUBLISHER", null);
+    }
 
     private MvcTestResult admin(HttpMethod method, String uri, String roles, String json) {
         var request = mvc.method(method).uri(uri)

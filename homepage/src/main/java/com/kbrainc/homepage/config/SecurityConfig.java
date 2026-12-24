@@ -51,7 +51,7 @@ class SecurityConfig {
     SecurityFilterChain publicSite(HttpSecurity http) throws Exception {
         return stateless(http)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/public/**", "/error").permitAll()
+                        .requestMatchers("/api/public/**", "/assets/**", "/error").permitAll()
                         .anyRequest().denyAll())
                 .build();
     }

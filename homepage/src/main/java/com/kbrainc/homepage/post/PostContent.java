@@ -17,6 +17,15 @@ public record PostContent(
         Long version) {
 
     PostContent sanitized() {
-        return new PostContent(category, title, summary, HtmlSanitizer.clean(bodyHtml), thumbnailUrl, pinned, version);
+        return withBody(HtmlSanitizer.clean(bodyHtml));
+    }
+
+    /** 가져온 글은 페이지 구성을 이루는 태그와 클래스를 남긴다. */
+    PostContent sanitizedKeepingLayout() {
+        return withBody(DaeasyMarkup.sanitize(bodyHtml));
+    }
+
+    private PostContent withBody(String html) {
+        return new PostContent(category, title, summary, html, thumbnailUrl, pinned, version);
     }
 }
